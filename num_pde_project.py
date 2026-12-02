@@ -1,7 +1,7 @@
 import matplotlib.pyplot as plt
 import numpy as np
 from numpy.typing import NDArray
-from scipy.sparse import diags
+from scipy.sparse import diags, linalg
 import polars as pl
 import math
 
@@ -46,7 +46,7 @@ def visualize_matrix(approximated_values, x_values, time_values):
     print(df)
 
 
-def approximate_transport_equation_solution(
+def approximate_transport_equation(
     initial_condition,
     boundary_condition,
     time_values,
@@ -123,7 +123,7 @@ def plot_error(space_step_vector, error):
     plt.show()
 
 
-def evaluate_empirical_convergence(
+def evaluate_empirical_convergence_transport(
     u_0,
     g0_u,
     cfl_number,
@@ -147,7 +147,7 @@ def evaluate_empirical_convergence(
 
         number_of_interior_points = int((1 / space_step) - 1)
 
-        approximated_values = approximate_transport_equation_solution(
+        approximated_values = approximate_transport_equation(
             u_0,
             g0_u,
             time_values,
@@ -163,18 +163,7 @@ def evaluate_empirical_convergence(
     return space_steps, errors, convergence_order(space_steps, errors)
 
 
-if __name__ == "__main__":
-    c, alpha, kappa, final_time = 1.0, 1.0, 1.0, 1.0
-    MESH_FOURIER_NUMBER = 0.8
-
-    def theta_exact(x, t):
-        return (np.e**-t) * np.cos(np.pi * x)
-
-    theta_0 = lambda x: theta_exact(x, 0)
-    g0_theta = lambda t: theta_exact(0, t)
-
-
-def approximate_heat_equation_solution(
+def approximate_heat_equation(
     initial_condition,
     boundary_condition_left,
     boundary_condition_right,
@@ -189,23 +178,19 @@ def approximate_heat_equation_solution(
     approximated_values[:, 0] = boundary_condition_left(time_values)
     approximated_values[:, -1] = boundary_condition_right(time_values)
 
-    tridiagonal = heat_equation_construct_S(
-        number_of_interior_points, mesh_fourier_number
-    )
+    S = heat_construct_S(number_of_interior_points, mesh_fourier_number)
+    M = heat_construct_M(number_of_interior_points, mesh_fourier_number)
     for n in range(len(time_values) - 1):
-        approximated_values[n + 1, 1:-1] = tridiagonal @ approximated_values[n, 1:-1]
-        approximated_values[n + 1, 1] += (
-            0.5 * mesh_fourier_number
-        ) * approximated_values[n, 0]
-        approximated_values[n + 1, -2] += (
-            0.5 * mesh_fourier_number
-        ) * approximated_values[n, -1]
+        b = S @ approximated_values[n, 1:-1]
+        b[0] += (0.5 * mesh_fourier_number) * approximated_values[n, 0]
+        b[-1] += (0.5 * mesh_fourier_number) * approximated_values[n, -1]
+        approximated_values[n + 1, 1:-1] = linalg.spsolve(M, b)
 
     # visualize_matrix(approximated_values, x_values, time_values)
     return approximated_values
 
 
-def heat_equation_construct_S(matrix_width, mesh_fourier_number):
+def heat_construct_S(matrix_width, mesh_fourier_number):
     """Constructs the tridagonal matrix S, for the approximation of the heat equation, given a matrix width."""
     diagonal = np.full(
         shape=matrix_width,
@@ -216,6 +201,83 @@ def heat_equation_construct_S(matrix_width, mesh_fourier_number):
     )
     S = diags([diagonal, lower_diagonal, lower_diagonal], [0, -1, 1], format="csc")
     return S
+
+
+def heat_construct_M(matrix_width, mesh_fourier_number):
+    """Constructs the tridagonal matrix M, for the approximation of the heat equation, given a matrix width."""
+    diagonal = np.full(shape=matrix_width, fill_value=1 + mesh_fourier_number)
+    lower_diagonal = np.full(
+        shape=matrix_width - 1, fill_value=-0.5 * mesh_fourier_number
+    )
+    M = diags([diagonal, lower_diagonal, lower_diagonal], [0, -1, 1], format="csc")
+    return M
+
+
+def evaluate_empirical_convergence_heat(
+    initial_condition,
+    boundary_condition_left,
+    boundary_condition_right,
+    MESH_FOURIER_NUMBER,
+    exact_solution,
+    final_time,
+    kappa,
+    initial_number_of_spatial_points=[25, 50, 100, 200, 400],
+):
+    errors = []
+    space_steps = []
+    for number_of_spatial_points in initial_number_of_spatial_points:
+        space_step = 1 / number_of_spatial_points
+        number_of_time_steps = math.ceil(
+            final_time * c / (MESH_FOURIER_NUMBER * (space_step**2))
+        )
+        time_step = final_time / number_of_time_steps
+        actual_cfl_number = kappa * time_step / space_step**2
+        space_steps.append(space_step)
+        x_values = np.linspace(start=0, stop=1, num=number_of_spatial_points + 1)
+        time_values = np.linspace(
+            start=0, stop=final_time, num=number_of_time_steps + 1
+        )
+
+        number_of_interior_points = int((1 / space_step) - 1)
+
+        approximated_values = approximate_heat_equation(
+            initial_condition,
+            boundary_condition_left,
+            boundary_condition_right,
+            time_values,
+            x_values,
+            number_of_interior_points,
+            actual_cfl_number,
+        )
+        errors.append(
+            calculate_error(x_values, approximated_values, exact_solution, final_time)
+        )
+    space_steps = np.asarray(space_steps)
+    errors = np.asarray(errors)
+    return space_steps, errors, convergence_order(space_steps, errors)
+
+
+if __name__ == "__main__":
+    c, alpha, kappa, final_time = 1.0, 1.0, 1 / np.pi**2, 1.0
+    MESH_FOURIER_NUMBER = 0.8
+
+    def theta_exact(x, t):
+        return (np.e**-t) * np.cos(np.pi * x)
+
+    theta_0 = lambda x: theta_exact(x, 0)
+    g0_theta = lambda t: theta_exact(0, t)
+    g1_theta = lambda t: theta_exact(1, t)
+
+    _, _, orders = evaluate_empirical_convergence_heat(
+        theta_0,
+        g0_theta,
+        g1_theta,
+        MESH_FOURIER_NUMBER,
+        theta_exact,
+        final_time,
+        kappa,
+    )
+    print(orders)
 
 
 # def approximate_heat_equation_solution(
@@ -245,42 +307,3 @@ def heat_equation_construct_S(matrix_width, mesh_fourier_number):
 #         )
 #         solution_values.append(approximated_values)
 #     return np.array(solution_values)
-
-# def construct_M(matrix_width, mesh_fourier_number):
-#     """Constructs the tridagonal matrix M, for the approximation of the heat equation, given a matrix width."""
-#     diagonal = np.full(shape=matrix_width, fill_value=1 + mesh_fourier_number)
-#     lower_diagonal = np.full(
-#         shape=matrix_width - 1, fill_value=-0.5 * mesh_fourier_number
-#     )
-#     M = diags([diagonal, lower_diagonal, lower_diagonal], [0, -1, 1], format="csc")
-#     return M
-
-
-# def construct_S(matrix_width, mesh_fourier_number, space_step):
-#     """Constructs the tridagonal matrix S, for the approximation of the heat equation, given a matrix width."""
-#     diagonal = np.full(
-#         shape=matrix_width,
-#         fill_value=1 - mesh_fourier_number,
-#     )
-#     lower_diagonal = np.full(
-#         shape=matrix_width - 1, fill_value=0.5 * mesh_fourier_number
-#     )
-#     S = diags([diagonal, lower_diagonal, lower_diagonal], [0, -1, 1], format="csc")
-#     return S
-
-
-# def crank_nicolson_algorithm(M, S, approximated_values, source):
-#     """The matrix-based Crank Nicolson algorithm."""
-#     b = (S @ approximated_values) + source
-#     return linalg.spsolve(M, b)
-
-
-# def approximate_u_time_derivative(
-#     time_delta,
-#     approximated_values,
-#     alpha=1,
-# ):
-#     """Approximate u_t with the central difference quotient"""
-#     return (
-#         time_delta * alpha * (np.gradient(approximated_values, time_delta, axis=0) ** 2)
-#     )
