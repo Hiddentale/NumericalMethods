@@ -182,11 +182,13 @@ def approximate_heat_equation(
     M = heat_construct_M(number_of_interior_points, mesh_fourier_number)
     for n in range(len(time_values) - 1):
         b = S @ approximated_values[n, 1:-1]
-        b[0] += (0.5 * mesh_fourier_number) * approximated_values[n, 0]
-        b[-1] += (0.5 * mesh_fourier_number) * approximated_values[n, -1]
+        b[0] += (0.5 * mesh_fourier_number) * (
+            approximated_values[n + 1, 0] + approximated_values[n, 0]
+        )
+        b[-1] += (0.5 * mesh_fourier_number) * (
+            approximated_values[n + 1, -1] + approximated_values[n, -1]
+        )
         approximated_values[n + 1, 1:-1] = linalg.spsolve(M, b)
-
-    # visualize_matrix(approximated_values, x_values, time_values)
     return approximated_values
 
 
@@ -219,8 +221,8 @@ def evaluate_empirical_convergence_heat(
     boundary_condition_right,
     MESH_FOURIER_NUMBER,
     exact_solution,
-    final_time,
     kappa,
+    final_time,
     initial_number_of_spatial_points=[25, 50, 100, 200, 400],
 ):
     errors = []
@@ -228,7 +230,7 @@ def evaluate_empirical_convergence_heat(
     for number_of_spatial_points in initial_number_of_spatial_points:
         space_step = 1 / number_of_spatial_points
         number_of_time_steps = math.ceil(
-            final_time * c / (MESH_FOURIER_NUMBER * (space_step**2))
+            final_time * kappa / (MESH_FOURIER_NUMBER * (space_step**2))
         )
         time_step = final_time / number_of_time_steps
         actual_cfl_number = kappa * time_step / space_step**2
@@ -262,7 +264,7 @@ if __name__ == "__main__":
     MESH_FOURIER_NUMBER = 0.8
 
     def theta_exact(x, t):
-        return (np.e**-t) * np.cos(np.pi * x)
+        return np.exp(-kappa * np.pi**2 * t) * np.cos(np.pi * x)
 
     theta_0 = lambda x: theta_exact(x, 0)
     g0_theta = lambda t: theta_exact(0, t)
@@ -274,8 +276,8 @@ if __name__ == "__main__":
         g1_theta,
         MESH_FOURIER_NUMBER,
         theta_exact,
-        final_time,
         kappa,
+        final_time,
     )
     print(orders)
 
