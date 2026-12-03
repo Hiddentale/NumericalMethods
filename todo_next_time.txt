@@ -1,6 +1,2 @@
-Most of the setup of the heat equation is already done, need to test it out, see if any bugs are present
-if is fine, then add pytest so any accidental changes are found instantly.
-Afterwards can start working on merging the two together, this is just basically running lax-wendroff for
-the transport equation, storing that data and then running crank-nicolson for the heat equation. In the 
-for loop of crank nicolson we then add the respective row of the transport equation to the solution of the
-heat equation element by element.
+We need to find a solution for the heat equation with source added, then we can check the accuracy of our scheme and
+hope it is of second order.

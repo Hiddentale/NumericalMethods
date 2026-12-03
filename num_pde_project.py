@@ -171,6 +171,7 @@ def approximate_heat_equation(
     x_values,
     number_of_interior_points,
     mesh_fourier_number,
+    source=None,
 ) -> NDArray:
     """Approximates the heat equation through the use of the Crank-Nicolson scheme."""
     approximated_values = np.zeros((len(time_values), len(x_values)))
@@ -188,6 +189,8 @@ def approximate_heat_equation(
         b[-1] += (0.5 * mesh_fourier_number) * (
             approximated_values[n + 1, -1] + approximated_values[n, -1]
         )
+        if source.any():
+            b += 0.5 * n * (source[n, 1:-1] + source[n + 1, 1:-1])
         approximated_values[n + 1, 1:-1] = linalg.spsolve(M, b)
     return approximated_values
 
@@ -233,7 +236,7 @@ def evaluate_empirical_convergence_heat(
             final_time * kappa / (MESH_FOURIER_NUMBER * (space_step**2))
         )
         time_step = final_time / number_of_time_steps
-        actual_cfl_number = kappa * time_step / space_step**2
+        actual_mesh_fourier_number = kappa * time_step / space_step**2
         space_steps.append(space_step)
         x_values = np.linspace(start=0, stop=1, num=number_of_spatial_points + 1)
         time_values = np.linspace(
@@ -249,7 +252,7 @@ def evaluate_empirical_convergence_heat(
             time_values,
             x_values,
             number_of_interior_points,
-            actual_cfl_number,
+            actual_mesh_fourier_number,
         )
         errors.append(
             calculate_error(x_values, approximated_values, exact_solution, final_time)
@@ -260,52 +263,45 @@ def evaluate_empirical_convergence_heat(
 
 
 if __name__ == "__main__":
-    c, alpha, kappa, final_time = 1.0, 1.0, 1 / np.pi**2, 1.0
-    MESH_FOURIER_NUMBER = 0.8
+    c, alpha, kappa, MESH_FOURIER_NUMBER, final_time = 1.0, 1.0, 1.0, 1.0, 1.0
+    initial_number_of_spatial_points = 50
+    space_step = 1 / initial_number_of_spatial_points
+    number_of_time_steps = math.ceil(
+        final_time * c / (MESH_FOURIER_NUMBER * space_step)
+    )
+    time_step = final_time / number_of_time_steps
+    actual_cfl_number = c * time_step / space_step
+    actual_mesh_fourier_number = kappa * time_step / (space_step**2)
+    x_values = np.linspace(start=0, stop=1, num=initial_number_of_spatial_points + 1)
+    time_values = np.linspace(start=0, stop=final_time, num=number_of_time_steps + 1)
+    number_of_interior_points = int((1 / space_step) - 1)
 
-    def theta_exact(x, t):
-        return np.exp(-kappa * np.pi**2 * t) * np.cos(np.pi * x)
+    u_exact = lambda x, t: np.sin(2 * np.pi * (x - c * t))
+    u_0 = lambda x: u_exact(x, 0)
+    g0_u = lambda t: u_exact(0, t)
 
+    theta_exact = lambda x, t: np.exp(-kappa * np.pi**2 * t) * np.cos(np.pi * x)
     theta_0 = lambda x: theta_exact(x, 0)
     g0_theta = lambda t: theta_exact(0, t)
     g1_theta = lambda t: theta_exact(1, t)
 
-    _, _, orders = evaluate_empirical_convergence_heat(
+    source_values = approximate_transport_equation(
+        u_0,
+        g0_u,
+        time_values,
+        x_values,
+        number_of_interior_points,
+        actual_cfl_number,
+    )
+
+    heat = approximated_values = approximate_heat_equation(
         theta_0,
         g0_theta,
         g1_theta,
-        MESH_FOURIER_NUMBER,
-        theta_exact,
-        kappa,
-        final_time,
+        time_values,
+        x_values,
+        number_of_interior_points,
+        actual_mesh_fourier_number,
+        source_values,
     )
-    print(orders)
-
-
-# def approximate_heat_equation_solution(
-#     initial_condition,
-#     boundary_condition,
-#     time_step,
-#     space_step,
-#     x_values,
-#     number_of_interior_points,
-#     source: NDArray,
-# ):
-#     """Approximates the diffusion equation through the use of the Crank-Nicolson scheme."""
-#     number_of_time_steps = len(time_steps)
-#     initial_values = initial_condition(x_values)
-#     # boundary_vector = np.zeros(number_of_interior_points)
-#     # boundary_vector[-1] = -cfl_number * boundary_condition
-#     k = 1  # Change this
-#     mesh_fourier_number = k * (time_step / np.pow(space_step, 2))
-
-#     approximated_values = initial_values
-#     solution_values = [approximated_values]
-#     S = construct_S(number_of_interior_points, mesh_fourier_number, space_step)
-#     M = construct_M(number_of_interior_points, mesh_fourier_number)
-#     for i in range(number_of_time_steps - 1):
-#         approximated_values = crank_nicolson_algorithm(
-#             M, S, approximated_values, source[i]
-#         )
-#         solution_values.append(approximated_values)
-#     return np.array(solution_values)
+    print(heat)
