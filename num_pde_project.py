@@ -72,7 +72,6 @@ def approximate_transport_equation(
             -1 / 2 * cfl_number * (1 - cfl_number)
         ) * approximated_values[n, -1]
 
-    # visualize_matrix(approximated_values, x_values, time_values)
     return approximated_values
 
 
@@ -80,6 +79,11 @@ def upwind_scheme(approximated_values, cfl_number):
     return approximated_values[-1] - cfl_number * (
         approximated_values[-1] - approximated_values[-2]
     )
+
+
+def compute_heat_source(u, time_values, alpha):
+    u_t = np.gradient(u, time_values, axis=0, edge_order=2)
+    return alpha * u_t**2
 
 
 def transport_equation_construct_S(matrix_width, cfl_number):
@@ -171,6 +175,7 @@ def approximate_heat_equation(
     x_values,
     number_of_interior_points,
     mesh_fourier_number,
+    time_delta,
     source=None,
 ) -> NDArray:
     """Approximates the heat equation through the use of the Crank-Nicolson scheme."""
@@ -189,8 +194,8 @@ def approximate_heat_equation(
         b[-1] += (0.5 * mesh_fourier_number) * (
             approximated_values[n + 1, -1] + approximated_values[n, -1]
         )
-        if source.any():
-            b += 0.5 * n * (source[n, 1:-1] + source[n + 1, 1:-1])
+        if source is not None:
+            b += 0.5 * time_delta * (source[n, 1:-1] + source[n + 1, 1:-1])
         approximated_values[n + 1, 1:-1] = linalg.spsolve(M, b)
     return approximated_values
 
@@ -235,8 +240,8 @@ def evaluate_empirical_convergence_heat(
         number_of_time_steps = math.ceil(
             final_time * kappa / (MESH_FOURIER_NUMBER * (space_step**2))
         )
-        time_step = final_time / number_of_time_steps
-        actual_mesh_fourier_number = kappa * time_step / space_step**2
+        time_delta = final_time / number_of_time_steps
+        actual_mesh_fourier_number = kappa * time_delta / space_step**2
         space_steps.append(space_step)
         x_values = np.linspace(start=0, stop=1, num=number_of_spatial_points + 1)
         time_values = np.linspace(
@@ -253,6 +258,7 @@ def evaluate_empirical_convergence_heat(
             x_values,
             number_of_interior_points,
             actual_mesh_fourier_number,
+            time_delta,
         )
         errors.append(
             calculate_error(x_values, approximated_values, exact_solution, final_time)
@@ -262,46 +268,113 @@ def evaluate_empirical_convergence_heat(
     return space_steps, errors, convergence_order(space_steps, errors)
 
 
-if __name__ == "__main__":
-    c, alpha, kappa, MESH_FOURIER_NUMBER, final_time = 1.0, 1.0, 1.0, 1.0, 1.0
-    initial_number_of_spatial_points = 50
-    space_step = 1 / initial_number_of_spatial_points
-    number_of_time_steps = math.ceil(
-        final_time * c / (MESH_FOURIER_NUMBER * space_step)
-    )
-    time_step = final_time / number_of_time_steps
-    actual_cfl_number = c * time_step / space_step
-    actual_mesh_fourier_number = kappa * time_step / (space_step**2)
-    x_values = np.linspace(start=0, stop=1, num=initial_number_of_spatial_points + 1)
-    time_values = np.linspace(start=0, stop=final_time, num=number_of_time_steps + 1)
-    number_of_interior_points = int((1 / space_step) - 1)
+def evaluate_empirical_convergence(
+    u_exact,
+    u_0,
+    g0_u,
+    theta_exact,
+    theta_0,
+    g0_theta,
+    g1_theta,
+    c,
+    kappa,
+    alpha,
+    mesh_fourier_number,
+    final_time,
+    R,
+    initial_number_of_spatial_points=[25, 50, 100, 200, 400],
+):
+    transport_errors = []
+    theta_errors = []
+    space_steps = []
+    for number_of_spatial_points in initial_number_of_spatial_points:
+        space_step = 1 / number_of_spatial_points
+        number_of_time_steps = math.ceil(
+            final_time * kappa / (mesh_fourier_number * (space_step**2))
+        )
+        time_delta = final_time / number_of_time_steps
+        actual_cfl_number = c * time_delta / space_step
+        actual_mesh_fourier_number = kappa * time_delta / (space_step**2)
+        space_steps.append(space_step)
+        x_values = np.linspace(start=0, stop=1, num=number_of_spatial_points + 1)
+        time_values = np.linspace(
+            start=0, stop=final_time, num=number_of_time_steps + 1
+        )
 
+        number_of_interior_points = int((1 / space_step) - 1)
+
+        transport_values = approximate_transport_equation(
+            u_0,
+            g0_u,
+            time_values,
+            x_values,
+            number_of_interior_points,
+            actual_cfl_number,
+        )
+        transport_errors.append(
+            calculate_error(x_values, transport_values, u_exact, final_time)
+        )
+
+        X, T = np.meshgrid(x_values, time_values)
+        source_values = compute_heat_source(transport_values, time_values, alpha) + R(
+            X, T
+        )
+
+        approximated_values = approximate_heat_equation(
+            theta_0,
+            g0_theta,
+            g1_theta,
+            time_values,
+            x_values,
+            number_of_interior_points,
+            actual_mesh_fourier_number,
+            time_delta,
+            source_values,
+        )
+        theta_errors.append(
+            calculate_error(x_values, approximated_values, theta_exact, final_time)
+        )
+    space_steps = np.asarray(space_steps)
+    transport_errors = np.asarray(transport_errors)
+    theta_errors = np.asarray(theta_errors)
+    return (
+        space_steps,
+        (transport_errors, theta_errors),
+        convergence_order(space_steps, transport_errors),
+        convergence_order(space_steps, theta_errors),
+    )
+
+
+if __name__ == "__main__":
+    c, alpha, kappa, mesh_fourier_number, final_time = 1.0, 1.0, 1.0, 1.0, 1.0
     u_exact = lambda x, t: np.sin(2 * np.pi * (x - c * t))
     u_0 = lambda x: u_exact(x, 0)
     g0_u = lambda t: u_exact(0, t)
 
-    theta_exact = lambda x, t: np.exp(-kappa * np.pi**2 * t) * np.cos(np.pi * x)
+    theta_exact = lambda x, t: np.exp(-t) * np.cos(np.pi * x)
     theta_0 = lambda x: theta_exact(x, 0)
     g0_theta = lambda t: theta_exact(0, t)
     g1_theta = lambda t: theta_exact(1, t)
 
-    source_values = approximate_transport_equation(
+    def R(x, t):
+        return (kappa * np.pi**2 - 1) * np.exp(-t) * np.cos(
+            np.pi * x
+        ) - 4 * alpha * np.pi**2 * c**2 * np.cos(2 * np.pi * (x - c * t)) ** 2
+
+    _, (_, _), p_u, p_theta = evaluate_empirical_convergence(
+        u_exact,
         u_0,
         g0_u,
-        time_values,
-        x_values,
-        number_of_interior_points,
-        actual_cfl_number,
-    )
-
-    heat = approximated_values = approximate_heat_equation(
+        theta_exact,
         theta_0,
         g0_theta,
         g1_theta,
-        time_values,
-        x_values,
-        number_of_interior_points,
-        actual_mesh_fourier_number,
-        source_values,
+        c,
+        kappa,
+        alpha,
+        mesh_fourier_number,
+        final_time,
+        R,
     )
-    print(heat)
+    print("u rates:     ", p_u)
+    print("theta rates: ", p_theta)
