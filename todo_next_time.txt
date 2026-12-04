@@ -1,2 +1,1 @@
-We need to find a solution for the heat equation with source added, then we can check the accuracy of our scheme and
-hope it is of second order.
+Clean up most of the code, add docsstrings, asserts, improve and add more pytests if necessary. Rewrite unclear variable names.
