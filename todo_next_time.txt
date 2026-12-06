@@ -1,1 +1,0 @@
-Clean up most of the code, add docsstrings, asserts, improve and add more pytests if necessary. Rewrite unclear variable names.
