@@ -218,13 +218,13 @@ if __name__ == "__main__":
     initial_number_of_spatial_points = (25, 50, 100, 200, 400)
 
     u_exact = lambda x, t: np.sin(2 * np.pi * (x - c * t))
-    u_t = lambda x, t: 2 * c * np.pi * np.cos(2 * np.pi * (x - c * t))
+    u_t = lambda x, t: -2 * c * np.pi * np.cos(2 * np.pi * (x - c * t))
     u_0 = lambda x: u_exact(x, 0)
     g0_u = lambda t: u_exact(0, t)
 
     theta_exact = lambda x, t: np.exp(-t) * np.cos(np.pi * x)
     theta_t = lambda x, t: -np.exp(-t) * np.cos(np.pi * x)
-    theta_xx = lambda x, t: np.pi**2 * np.exp(-t) * np.cos(np.pi * x)
+    theta_xx = lambda x, t: -np.pi**2 * np.exp(-t) * np.cos(np.pi * x)
     theta_0 = lambda x: theta_exact(x, 0)
     g0_theta = lambda t: theta_exact(0, t)
     g1_theta = lambda t: theta_exact(1, t)
